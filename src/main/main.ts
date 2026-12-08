@@ -32,6 +32,9 @@ function supportsLoginItems(): boolean {
   return app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin')
 }
 
+// The Windows installer (resources/installer.nsh) writes the same Run entry at install time:
+// default value name "electron.app.<ProductName>" and unquoted "<exe> --background" data.
+// Keep both in sync; adding a custom `name` here would break openAtLogin detection.
 function loginItemOptions(): { path?: string; args?: string[] } {
   return process.platform === 'win32'
     ? { path: process.execPath, args: [BACKGROUND_ARG] }
@@ -41,6 +44,14 @@ function loginItemOptions(): { path?: string; args?: string[] } {
 function setLaunchAtLogin(enabled: boolean): void {
   app.setLoginItemSettings({ ...loginItemOptions(), openAtLogin: enabled })
   saveLoginItemConfigured()
+}
+
+// True when the Windows installer already wrote our exact Run entry. Re-registering it on
+// first launch would also reset StartupApproved, undoing a user's "disabled" choice made in
+// Task Manager / Settings > Startup apps before they ever opened the app.
+function isRegisteredByInstaller(): boolean {
+  if (process.platform !== 'win32') return false
+  return app.getLoginItemSettings(loginItemOptions()).openAtLogin
 }
 
 function isLaunchAtLoginEnabled(): boolean {
@@ -229,7 +240,8 @@ if (!app.requestSingleInstanceLock()) {
     // Register only once so later launches respect changes made in OS settings.
     if (tray && supportsLoginItems() && !loadLoginItemConfigured()) {
       try {
-        setLaunchAtLogin(true)
+        if (isRegisteredByInstaller()) saveLoginItemConfigured()
+        else setLaunchAtLogin(true)
         updateTrayMenu()
       } catch (error) {
         console.error('[startup] Failed to register login item:', error)

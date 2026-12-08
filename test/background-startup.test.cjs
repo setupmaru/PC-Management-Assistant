@@ -165,6 +165,25 @@ test('first packaged launch registers background login startup and shows manual 
   assert.equal(run.iconPaths[0], '/installed/resources/icon.ico')
 })
 
+test('first launch keeps the installer login item and its Task Manager state', async () => {
+  // Installer registered the entry, then the user disabled it in Task Manager before first launch.
+  const disabled = await launch({ settings: { openAtLogin: true, executableWillLaunchAtLogin: false } })
+  assert.equal(disabled.registrations.length, 0)
+  assert.equal(disabled.state.configured, true)
+  assert.equal(menuItem(disabled, '로그인 시 자동 실행').checked, false)
+
+  const enabled = await launch({ settings: { openAtLogin: true, executableWillLaunchAtLogin: true } })
+  assert.equal(enabled.registrations.length, 0)
+  assert.equal(enabled.state.configured, true)
+  assert.equal(menuItem(enabled, '로그인 시 자동 실행').checked, true)
+})
+
+test('macOS first launch still registers even if a login item is reported', async () => {
+  const run = await launch({ platform: 'darwin', settings: { openAtLogin: true } })
+  assert.equal(run.registrations.length, 1)
+  assert.equal(run.state.configured, true)
+})
+
 test('login startup stays hidden, keeps collecting after close, and reopens from tray', async () => {
   const run = await launch({ args: ['--background'] })
   const [window] = run.windows
