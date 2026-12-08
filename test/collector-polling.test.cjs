@@ -206,22 +206,21 @@ test('GPU inventory is cached and NVIDIA telemetry uses the selected card with a
   assert.equal(live.cpu.temperature, 41)
   assert.equal(live.memory.used, 5)
   assert.equal(live.memory.usagePercent, 50)
-  assert.equal(live.disks[0].used, 1)
-  assert.equal(calls.fallback, 0)
-  assert.deepEqual(calls, { load: 2, cpu: 1, temperature: 1, disks: 1, graphics: 1, nvidia: 1, fallback: 0 })
+  assert.equal(live.disks[0].used, 2)
+  assert.equal(live.gpu.usage, 25)
+  assert.equal(live.gpu.memoryUsedMb, 1024)
+  assert.equal(live.gpu.temperature, undefined)
+  assert.deepEqual(calls, { load: 2, cpu: 1, temperature: 1, disks: 2, graphics: 1, nvidia: 2, fallback: 1 })
 
-  now += 12_000
-  const partial = (await collectSystemMetrics()).gpu
-  assert.equal(partial.usage, 25)
-  assert.equal(partial.memoryUsedMb, 1024)
-  assert.equal(partial.temperature, undefined)
-  now += 15_000
+  now += 3_000
   const updated = await collectSystemMetrics()
   assert.equal(updated.gpu.usage, 25)
   assert.equal(updated.gpu.memoryUsedMb, undefined)
-  assert.equal(updated.disks[0].used, 2)
-  assert.equal(updated.cpu.temperature, 42)
+  assert.equal(updated.disks[0].used, 3)
+  assert.equal(updated.cpu.temperature, 41)
   assert.equal(updated.cpu.cores, 1)
+  now += 24_000
+  assert.equal((await collectSystemMetrics()).cpu.temperature, 42)
   now += 30_000
   assert.equal((await collectSystemMetrics()).cpu.cores, 2)
   now = 699_999
@@ -233,9 +232,9 @@ test('GPU inventory is cached and NVIDIA telemetry uses the selected card with a
 })
 
 const scenarios = [
-  { vendor: 'NVIDIA', visible: true, expectedPowerShell: 23 },
+  { vendor: 'NVIDIA', visible: true, expectedPowerShell: 56 },
   { vendor: 'NVIDIA', visible: false, expectedPowerShell: 11 },
-  { vendor: 'AMD', visible: true, expectedPowerShell: 27 },
+  { vendor: 'AMD', visible: true, expectedPowerShell: 76 },
   { vendor: 'AMD', visible: false, expectedPowerShell: 12 },
 ]
 for (const { vendor, visible, expectedPowerShell } of scenarios) {
@@ -397,12 +396,12 @@ for (const { vendor, visible, expectedPowerShell } of scenarios) {
     nvidiaQueries = 0
     await advance(60_000)
     assert.deepEqual(counts, {
-      pageFile: 0, traffic: visible ? 5 : 1, processes: visible ? 6 : 0, eventLog: 1, networkHealth: 4,
-      cpuInfo: 3, cpuTemperature: visible ? 2 : 1, disks: visible ? 2 : 1, gpuInventory: 0,
-      gpuUsage: vendor === 'AMD' ? (visible ? 4 : 1) : 0,
+      pageFile: 0, traffic: visible ? 20 : 1, processes: visible ? 6 : 0, eventLog: 1, networkHealth: 4,
+      cpuInfo: 3, cpuTemperature: visible ? 2 : 1, disks: visible ? 20 : 1, gpuInventory: 0,
+      gpuUsage: vendor === 'AMD' ? (visible ? 20 : 1) : 0,
     })
     assert.equal(Object.values(counts).reduce((sum, count) => sum + count, 0), expectedPowerShell)
-    assert.equal(nvidiaQueries, vendor === 'NVIDIA' ? (visible ? 4 : 1) : 0)
+    assert.equal(nvidiaQueries, vendor === 'NVIDIA' ? (visible ? 20 : 1) : 0)
     assert.equal(collector.getLastSnapshot().metrics.gpu.usage, vendor === 'NVIDIA' ? 32 : 25)
     assert.equal(collector.getLastSnapshot().events.hasSecurityLog, true)
     assert.equal(collector.getLastSnapshot().events.events[0].Id, event.Id)

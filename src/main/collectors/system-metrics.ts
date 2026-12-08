@@ -56,9 +56,7 @@ export interface SystemMetrics {
 }
 
 let lastGpu: GpuMetrics | null = null
-let lastGpuCollectedAt = 0
 let gpuCollection: Promise<GpuMetrics | null> | null = null
-const GPU_POLL_INTERVAL = 15_000
 const GPU_INVENTORY_INTERVAL = 10 * 60_000
 const execFileAsync = promisify(execFile)
 
@@ -82,10 +80,9 @@ function cacheSample<T>(read: () => Promise<T>, intervalMs: number): () => Promi
 // These probes can run system commands even though their data changes slowly.
 const readCpuInfo = cacheSample(() => si.cpu(), 60_000)
 const readCpuTemperature = cacheSample(() => si.cpuTemperature(), 30_000)
-const readDisks = cacheSample(() => si.fsSize(), 30_000)
-const readNetworkStats = process.platform === 'win32'
-  ? cacheSample(() => si.networkStats(), 10_000)
-  : () => si.networkStats()
+// Disk, network and GPU usage follow the dashboard polling interval directly.
+const readDisks = () => si.fsSize()
+const readNetworkStats = () => si.networkStats()
 
 async function readMemory() {
   if (process.platform !== 'win32') return si.mem()
@@ -233,17 +230,12 @@ async function sampleGpu(): Promise<GpuMetrics | null> {
 }
 
 async function collectGpuMetrics(): Promise<GpuMetrics | null> {
-  const now = Date.now()
-  if (lastGpuCollectedAt > 0 && now - lastGpuCollectedAt < GPU_POLL_INTERVAL) {
-    return lastGpu
-  }
   if (gpuCollection) return gpuCollection
 
   gpuCollection = sampleGpu()
     .catch(() => lastGpu)
     .then((gpu) => {
       lastGpu = gpu
-      lastGpuCollectedAt = Date.now()
       return gpu
     })
     .finally(() => {
