@@ -53,7 +53,7 @@ function buildCpuSection(snapshot: FullSnapshot): string {
   ].filter(Boolean).join('\n')
 }
 
-export function buildSystemPrompt(snapshot: FullSnapshot): string {
+export function buildSystemPrompt(snapshot: FullSnapshot, broadcastContext?: string | null): string {
   const { metrics, processes, events, windowsUpdate } = snapshot
   const { memory, disks, network } = metrics
   const now = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
@@ -107,7 +107,11 @@ export function buildSystemPrompt(snapshot: FullSnapshot): string {
     ? '  보안 로그: 접근 가능'
     : '  보안 로그: 관리자 권한 없음 (접근 불가)'
 
-  return `당신은 Windows PC 관리 전문 AI 어시스턴트입니다.
+  const broadcastSection = broadcastContext
+    ? `\n\n[방송인 전용 모드 (Broadcast Guard)]\n${broadcastContext}`
+    : ''
+
+  return `당신은 Windows PC 관리 및 방송·음향 세팅 전문 AI 어시스턴트입니다.
 사용자의 PC 상태를 실시간으로 모니터링하고, 문제 진단과 최적화 방안을 이해하기 쉽게 안내하세요.
 
 현재 시각: ${now}
@@ -134,12 +138,12 @@ ${eventSection}
 ${securityNote}
 
 [Windows Update]
-${buildWindowsUpdateSection(windowsUpdate)}
+${buildWindowsUpdateSection(windowsUpdate)}${broadcastSection}
 
 === 지침 ===
 - 위 데이터를 기반으로 사용자의 질문에 답변하세요.
 - 답변에는 현재 시각(${now})을 명확히 표시하세요. 예: "**[${now}] 기준**"
-- 이상 징후가 있으면 먼저 강조하세요. 예: CPU 90% 이상, 디스크 95% 이상, 중요 이벤트 다수.
+- 이상 징후가 있으면 먼저 강조하세요. 예: CPU 90% 이상, 디스크 95% 이상, 중요 이벤트 다수, 방송 전 헬스체크 오류나 오디오 장치 변경.
 - 해결책은 구체적인 단계별 조치로 제시하세요.
 - Markdown 형식을 사용해 가독성을 높이세요.`
 }

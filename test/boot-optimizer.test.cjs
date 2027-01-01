@@ -24,11 +24,12 @@ test('completed collection without measurements stops loading and opens all star
   assert.match(JSON.stringify(root.toJSON()), /Example App/)
   await act(async () => root.unmount())
 })
-function service(run) {
+function bootModule(run, elevated = async () => { throw new Error('unexpected elevation') }) {
   const module = { exports: {} }
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/main/diagnostics/boot-optimizer.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, { module, exports: module.exports, require: name => name === 'electron' ? { app: {} } : name === '../utils/powershell' ? { runPowerShell: run } : require(name) })
-  return new module.exports.BootOptimizerService()
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/main/diagnostics/boot-optimizer.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, { module, exports: module.exports, require: name => name === 'electron' ? { app: {} } : name === '../utils/powershell' ? { runPowerShell: run, runPowerShellElevated: elevated } : require(name) })
+  return module.exports
 }
+function service(run, elevated) { return new (bootModule(run, elevated).BootOptimizerService)() }
 for (const [status, message] of [['disabled', /로그가 꺼져 있습니다/], ['access-denied', /관리자 권한/], ['error', /조회에 실패/]]) {
   test(`card explains ${status} instead of remaining in loading state`, async () => {
     const { root } = await mount({ ...empty, bootLogStatus: status })
@@ -104,4 +105,60 @@ test('missing and empty durations do not become fake zero-second boot measuremen
   const snapshot = await boot.refresh()
   assert.equal(snapshot.latestBoot, null)
   assert.equal(snapshot.bootHistory.length, 0)
+})
+
+test('permission recovery requires an explicit click and requests elevation only for that click', async () => {
+  const calls = []
+  const { root } = await mount({ ...empty, bootLogStatus: 'access-denied' }, async elevated => {
+    calls.push(elevated)
+    return { success: true, data: { ...empty, bootLogStatus: 'ready', latestBoot: { totalSeconds: 30 } } }
+  })
+  assert.deepEqual(calls, [])
+  await act(async () => root.root.findAllByType('button').find(b => b.props.children === '관리자 권한으로 조회').props.onClick())
+  assert.deepEqual(calls, [true])
+  assert.match(JSON.stringify(root.toJSON()), /30.0초/)
+  assert.equal(root.root.findAllByType('button').filter(b => b.props.children === '관리자 권한으로 조회').length, 0)
+  await act(async () => root.unmount())
+})
+test('elevated recovery reads only event logs and preserves the original user startup inventory', async () => {
+  const normalScripts = [], adminScripts = []
+  const boot = service(async script => {
+    normalScripts.push(script)
+    return JSON.stringify({ BootLogStatus: 'access-denied', StartupItems: [{ Name: 'Original user app', Type: 'registry', Location: 'HKCU:Run', EntryName: 'App' }] })
+  }, async script => {
+    adminScripts.push(script)
+    return JSON.stringify({ BootLogStatus: 'ready', BootEvents: [{ Timestamp: '2026-11-20T01:00:00Z', BootTime: 30000 }] })
+  })
+  await boot.refresh()
+  assert.equal(adminScripts.length, 0)
+  const result = await boot.refresh(true)
+  assert.equal(result.latestBoot.totalSeconds, 30)
+  assert.equal(result.startupItems[0].name, 'Original user app')
+  assert.equal(adminScripts.length, 1)
+  assert.doesNotMatch(adminScripts[0], /HKCU|Get-ScheduledTask|Win32_Service|Set-Service|Remove-Item|Checkpoint-Computer/)
+  assert.match(normalScripts[0], /HKCU/)
+})
+test('cancelled UAC keeps inventory and permission recovery available for another attempt', async () => {
+  const boot = service(async () => JSON.stringify({ BootLogStatus: 'access-denied', StartupItems: [{ Type: 'registry', Location: 'HKCU:Run', EntryName: 'App' }] }), async () => { throw new Error('관리자 권한 요청이 취소되었습니다.') })
+  await boot.refresh()
+  const result = await boot.refresh(true)
+  assert.equal(result.bootLogStatus, 'access-denied')
+  assert.equal(result.startupItems.length, 1)
+  assert.match(result.collectionError, /취소/)
+})
+
+test('Windows PowerShell classifies nested security exceptions without relying on localized text', { skip: process.platform !== 'win32' }, () => {
+  const { execFileSync } = require('node:child_process')
+  const { BOOT_EVENT_SCRIPT } = bootModule(async () => '{}')
+  for (const exception of [
+    "[System.Exception]::new('localized wrapper', [System.Security.SecurityException]::new('localized error'))",
+    "[System.Exception]::new('localized wrapper', [System.UnauthorizedAccessException]::new('localized error'))",
+    "[System.ComponentModel.Win32Exception]::new(5)",
+  ]) {
+    const script = `function Get-WinEvent { [CmdletBinding()] param($ListLog, $FilterHashtable, $MaxEvents) throw ${exception} }
+${BOOT_EVENT_SCRIPT}
+if ($script:bootLogStatus -ne 'access-denied') { throw "Wrong status: $script:bootLogStatus" }
+Write-Output 'classified'`
+    assert.match(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 15000 }), /classified/)
+  }
 })

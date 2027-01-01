@@ -255,8 +255,8 @@ export class DataCollectorService {
     return this.bootOptimizer.getSnapshot()
   }
 
-  async refreshBootOptimization(): Promise<BootOptimizationSnapshot> {
-    return this.bootOptimizer.refresh()
+  async refreshBootOptimization(elevated = false): Promise<BootOptimizationSnapshot> {
+    return this.bootOptimizer.refresh(elevated)
   }
 
   setRestorePointAutoCreate(enabled: boolean): BootOptimizationSnapshot | null {

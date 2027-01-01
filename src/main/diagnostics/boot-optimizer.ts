@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { runPowerShell } from '../utils/powershell'
+import { runPowerShell, runPowerShellElevated } from '../utils/powershell'
 import {
   BootHistoryEntry,
   BootLogStatus,
@@ -11,6 +11,79 @@ import {
   StartupItem,
   StartupItemType,
 } from '../../shared/diagnostics'
+
+export const BOOT_EVENT_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+function Get-EventFields($event) {
+  $fields = @{}
+  try {
+    [xml]$xml = $event.ToXml()
+    foreach ($data in $xml.Event.EventData.Data) {
+      if ($data.Name) { $fields[[string]$data.Name] = [string]$data.'#text' }
+    }
+  } catch {}
+  return $fields
+}
+
+$logName = 'Microsoft-Windows-Diagnostics-Performance/Operational'
+$script:bootLogStatus = 'ready'
+$script:bootLogError = ''
+function Set-BootLogError($record) {
+  $denied = $record.CategoryInfo.Category -eq 'PermissionDenied' -or
+    $record.FullyQualifiedErrorId -match 'UnauthorizedAccess|SecurityException|AccessDenied'
+  $exception = $record.Exception
+  while ($null -ne $exception) {
+    if ($exception -is [System.UnauthorizedAccessException] -or
+        $exception -is [System.Security.SecurityException] -or
+        $exception.HResult -eq -2147024891 -or $exception.NativeErrorCode -eq 5) { $denied = $true }
+    $exception = $exception.InnerException
+  }
+  if ($denied) {
+    $script:bootLogStatus = 'access-denied'
+  } elseif ($script:bootLogStatus -ne 'access-denied') {
+    $script:bootLogStatus = 'error'
+  }
+  $script:bootLogError = $record.Exception.Message
+}
+try {
+  $log = Get-WinEvent -ListLog $logName -ErrorAction Stop
+  if (-not $log.IsEnabled) { $script:bootLogStatus = 'disabled' }
+} catch { Set-BootLogError $_ }
+function Read-BootEvents($ids, $limit) {
+  try {
+    Get-WinEvent -FilterHashtable @{ LogName = $logName; Id = $ids } -MaxEvents $limit -ErrorAction Stop
+  } catch {
+    if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { Set-BootLogError $_ }
+  }
+}
+$bootEvents = @(
+  Read-BootEvents @(100) 12 |
+    ForEach-Object {
+      $f = Get-EventFields $_
+      [PSCustomObject]@{
+        Timestamp = $_.TimeCreated.ToString('o')
+        BootTime = $f['BootTime']
+        MainPathBootTime = $f['MainPathBootTime']
+        BootPostBootTime = $f['BootPostBootTime']
+      }
+    }
+)
+
+$degradations = @(
+  Read-BootEvents @(101,102,103,106,107,108,109,110) 200 |
+    ForEach-Object {
+      $f = Get-EventFields $_
+      [PSCustomObject]@{
+        Timestamp = $_.TimeCreated.ToString('o')
+        Name = if ($f['FriendlyName']) { $f['FriendlyName'] } else { $f['Name'] }
+        Path = $f['Path']
+        TotalTime = $f['TotalTime']
+        DegradationTime = $f['DegradationTime']
+      }
+    }
+)
+
+`
 
 interface RawBootEvent {
   Timestamp?: string
@@ -120,16 +193,17 @@ export class BootOptimizerService {
     return this.snapshot
   }
 
-  refresh(): Promise<BootOptimizationSnapshot> {
+  refresh(elevated = false): Promise<BootOptimizationSnapshot> {
+    if (elevated && this.refreshPromise) return this.refreshPromise.then(() => this.refresh(true))
     if (!this.refreshPromise) {
-      this.refreshPromise = this.collectSnapshot().finally(() => { this.refreshPromise = null })
+      this.refreshPromise = this.collectSnapshot(elevated).finally(() => { this.refreshPromise = null })
     }
     return this.refreshPromise
   }
 
-  private async collectSnapshot(): Promise<BootOptimizationSnapshot> {
+  private async collectSnapshot(elevated = false): Promise<BootOptimizationSnapshot> {
     try {
-      const raw = await this.collect()
+      const raw = await this.collect(elevated)
       const bootHistory = this.parseBootHistory(asArray(raw.BootEvents))
       const startupItems = this.parseStartupItems(asArray(raw.StartupItems), asArray(raw.Degradations))
       const latestBoot = bootHistory[0] ?? null
@@ -164,7 +238,7 @@ export class BootOptimizerService {
         checkedAt: Date.now(), latestBoot: null, averageBootSeconds: null,
         improvementSeconds: null, bootHistory: [], startupItems: [],
         ...this.snapshot,
-        bootLogStatus: 'error', collectionError: `부팅 정보 수집에 실패했습니다. 다시 시도해주세요. (${message})`,
+        bootLogStatus: elevated ? (this.snapshot?.bootLogStatus ?? 'access-denied') : 'error', collectionError: `부팅 정보 수집에 실패했습니다. 다시 시도해주세요. (${message})`,
         changes: this.publicChanges(), restorePointAutoCreate: this.restorePointAutoCreate,
       }
       this.onUpdate?.(this.snapshot)
@@ -348,68 +422,9 @@ Checkpoint-Computer -Description ${psLiteral(description)} -RestorePointType 'MO
       .sort((a, b) => (b.measuredDelaySeconds ?? -1) - (a.measuredDelaySeconds ?? -1))
   }
 
-  private async collect(): Promise<RawBootCollection> {
+  private async collect(elevated = false): Promise<RawBootCollection> {
     const script = `
-$ErrorActionPreference = 'SilentlyContinue'
-function Get-EventFields($event) {
-  $fields = @{}
-  try {
-    [xml]$xml = $event.ToXml()
-    foreach ($data in $xml.Event.EventData.Data) {
-      if ($data.Name) { $fields[[string]$data.Name] = [string]$data.'#text' }
-    }
-  } catch {}
-  return $fields
-}
-
-$logName = 'Microsoft-Windows-Diagnostics-Performance/Operational'
-$script:bootLogStatus = 'ready'
-$script:bootLogError = ''
-function Set-BootLogError($record) {
-  if ($record.Exception -is [System.UnauthorizedAccessException] -or $record.CategoryInfo.Category -eq 'PermissionDenied') {
-    $script:bootLogStatus = 'access-denied'
-  } else {
-    $script:bootLogStatus = 'error'
-  }
-  $script:bootLogError = $record.Exception.Message
-}
-try {
-  $log = Get-WinEvent -ListLog $logName -ErrorAction Stop
-  if (-not $log.IsEnabled) { $script:bootLogStatus = 'disabled' }
-} catch { Set-BootLogError $_ }
-function Read-BootEvents($ids, $limit) {
-  try {
-    Get-WinEvent -FilterHashtable @{ LogName = $logName; Id = $ids } -MaxEvents $limit -ErrorAction Stop
-  } catch {
-    if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { Set-BootLogError $_ }
-  }
-}
-$bootEvents = @(
-  Read-BootEvents @(100) 12 |
-    ForEach-Object {
-      $f = Get-EventFields $_
-      [PSCustomObject]@{
-        Timestamp = $_.TimeCreated.ToString('o')
-        BootTime = $f['BootTime']
-        MainPathBootTime = $f['MainPathBootTime']
-        BootPostBootTime = $f['BootPostBootTime']
-      }
-    }
-)
-
-$degradations = @(
-  Read-BootEvents @(101,102,103,106,107,108,109,110) 200 |
-    ForEach-Object {
-      $f = Get-EventFields $_
-      [PSCustomObject]@{
-        Timestamp = $_.TimeCreated.ToString('o')
-        Name = if ($f['FriendlyName']) { $f['FriendlyName'] } else { $f['Name'] }
-        Path = $f['Path']
-        TotalTime = $f['TotalTime']
-        DegradationTime = $f['DegradationTime']
-      }
-    }
-)
+${BOOT_EVENT_SCRIPT}
 
 $items = @()
 foreach ($spec in @(
@@ -500,7 +515,20 @@ Get-CimInstance Win32_Service | Where-Object { $_.StartMode -eq 'Auto' } | ForEa
 } | ConvertTo-Json -Depth 6 -Compress
 `
     const output = await runPowerShell(script, 45_000)
-    return JSON.parse(output) as RawBootCollection
+    const raw = JSON.parse(output) as RawBootCollection
+    if (elevated) {
+      // Only machine-wide event logs are elevated; HKCU inventory stays with the signed-in user.
+      const result = await runPowerShellElevated(`${BOOT_EVENT_SCRIPT}
+[PSCustomObject]@{
+  BootLogStatus = if ($script:bootLogStatus -eq 'ready' -and $bootEvents.Count -eq 0) { 'no-data' } else { $script:bootLogStatus }
+  BootLogError = $script:bootLogError
+  BootEvents = @($bootEvents)
+  Degradations = @($degradations)
+} | ConvertTo-Json -Depth 6 -Compress
+`, 120_000)
+      Object.assign(raw, JSON.parse(result))
+    }
+    return raw
   }
 
   private async applyDisable(item: StartupItem): Promise<void> {

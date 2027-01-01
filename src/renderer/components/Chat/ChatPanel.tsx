@@ -14,10 +14,11 @@ export default function ChatPanel() {
     clearChat,
     pendingWindowsUpdateConflictSessionId,
   } = useChat()
-  const { currentUser } = useAppStore()
+  const { currentUser, broadcastGuard, pendingChatPrompt, setPendingChatPrompt } = useAppStore()
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const isPro = currentUser?.plan === 'pro'
+  const isBroadcastMode = broadcastGuard.settings.enabled
 
   const todayUserMessages = messages.filter((m) => {
     if (m.role !== 'user') return false
@@ -36,6 +37,13 @@ export default function ChatPanel() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [messages.length, lastContent])
+
+  useEffect(() => {
+    if (!pendingChatPrompt || isStreaming || isPlusLimitReached) return
+    const prompt = pendingChatPrompt
+    setPendingChatPrompt(null)
+    void sendMessage({ text: prompt, attachments: [] })
+  }, [pendingChatPrompt, isStreaming, isPlusLimitReached, sendMessage, setPendingChatPrompt])
 
   return (
     <div style={styles.wrapper}>
@@ -91,7 +99,7 @@ export default function ChatPanel() {
             </p>
             {!isPlusLimitReached && (
               <div style={styles.suggestions}>
-                {SUGGESTIONS.map((s) => (
+                {(isBroadcastMode ? BROADCAST_SUGGESTIONS : SUGGESTIONS).map((s) => (
                   <button
                     key={s}
                     style={styles.suggestionBtn}
@@ -128,6 +136,13 @@ const SUGGESTIONS = [
   '최근 에러 이벤트를 요약해줘',
   'CPU 사용률이 높은 원인을 찾아줘',
   '디스크 공간 확보 방법 알려줘',
+]
+
+const BROADCAST_SUGGESTIONS = [
+  '방금 방송 전 헬스체크 결과를 분석하고 해결 방법을 알려줘',
+  'OBS와 Windows 오디오 샘플레이트를 48kHz로 맞추는 방법 알려줘',
+  'NVENC 인코딩 부하와 프레임 드랍을 줄이는 최적 설정 알려줘',
+  'Windows 업데이트 후 오디오 장치 변경 사고 예방법 알려줘',
 ]
 
 const styles: Record<string, React.CSSProperties> = {

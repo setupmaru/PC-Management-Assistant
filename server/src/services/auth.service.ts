@@ -249,7 +249,7 @@ export async function registerUser(email: string, password: string): Promise<Reg
     const result = await client.query<UserRow>(
       `INSERT INTO users (email, password_hash, email_verified_at)
        VALUES ($1, $2, $3)
-       RETURNING id, email, plan, email_verified_at`,
+       RETURNING id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at`,
       [normalizedEmail, passwordHash, isAdminAlias ? new Date() : null]
     )
     const user = toUserPayload(result.rows[0])
@@ -288,7 +288,8 @@ export async function verifyEmail(
     transactionOpen = true
 
     const userResult = await client.query<UserRow>(
-      `SELECT id, email, plan, email_verified_at FROM users WHERE email = $1 FOR UPDATE`,
+      `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at
+         FROM users WHERE email = $1 FOR UPDATE`,
       [email.toLowerCase()]
     )
     const row = userResult.rows[0]
@@ -372,7 +373,8 @@ export async function verifyEmail(
 
 export async function resendEmailVerification(email: string): Promise<void> {
   const result = await pool.query<UserRow>(
-    `SELECT id, email, plan, email_verified_at FROM users WHERE email = $1`,
+    `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at
+       FROM users WHERE email = $1`,
     [email.toLowerCase()]
   )
   const row = result.rows[0]
@@ -395,7 +397,7 @@ export async function resendEmailVerification(email: string): Promise<void> {
 // ── 비밀번호 재설정 ──────────────────────────────────
 export async function requestPasswordReset(email: string): Promise<void> {
   const result = await pool.query<UserRow>(
-    `SELECT id, email, plan, email_verified_at
+    `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at
        FROM users
       WHERE email = $1 AND email_verified_at IS NOT NULL`,
     [email.toLowerCase()]
@@ -430,7 +432,7 @@ export async function resetPassword(
     transactionOpen = true
 
     const userResult = await client.query<UserRow>(
-      `SELECT id, email, plan, email_verified_at
+      `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at
          FROM users
         WHERE email = $1 AND email_verified_at IS NOT NULL
         FOR UPDATE`,
@@ -522,7 +524,8 @@ export async function loginUser(
   password: string
 ): Promise<{ user: UserPayload; tokens: AuthTokens }> {
   const result = await pool.query<UserRow>(
-    `SELECT id, email, plan, password_hash, email_verified_at FROM users WHERE email = $1`,
+    `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, password_hash, email_verified_at
+       FROM users WHERE email = $1`,
     [email.toLowerCase()]
   )
 
@@ -565,7 +568,8 @@ export async function refreshAccessToken(
   }
 
   const userResult = await pool.query<UserRow>(
-    `SELECT id, email, plan, email_verified_at FROM users WHERE id = $1`,
+    `SELECT id, email, CASE WHEN plan_override IS NOT NULL AND (plan_override_expires_at IS NULL OR plan_override_expires_at > NOW()) THEN plan_override ELSE plan END AS plan, email_verified_at
+       FROM users WHERE id = $1`,
     [row.user_id]
   )
 

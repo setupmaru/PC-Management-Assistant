@@ -20,6 +20,23 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ DEFAULT NOW();
 ALTER TABLE users ALTER COLUMN email_verified_at DROP DEFAULT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS polar_customer_id VARCHAR(255);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_override VARCHAR(20);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_override_expires_at TIMESTAMPTZ;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'users'::regclass AND conname = 'users_plan_override_check') THEN
+    ALTER TABLE users ADD CONSTRAINT users_plan_override_check
+      CHECK (plan_override IS NULL OR plan_override IN ('free', 'plus', 'pro'));
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'users'::regclass AND conname = 'users_plan_override_expiry_check') THEN
+    ALTER TABLE users ADD CONSTRAINT users_plan_override_expiry_check
+      CHECK (plan_override_expires_at IS NULL OR (plan_override IS NOT NULL AND isfinite(plan_override_expires_at)));
+  END IF;
+END $$;
 
 -- Account model preference: additive and safe to apply repeatedly.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_model VARCHAR(32) NOT NULL DEFAULT 'gpt-5.4-mini';

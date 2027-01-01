@@ -20,7 +20,7 @@ const TYPE_LABEL: Record<StartupItemType, string> = {
 function measurementMessage(snapshot: BootOptimizationSnapshot | null): string {
   if (!snapshot) return '부팅 정보를 불러오지 못했습니다. 다시 시도해주세요.'
   if (snapshot.collectionError) return snapshot.collectionError
-  if (snapshot.bootLogStatus === 'access-denied') return '부팅 성능 로그에 접근할 권한이 없습니다. 앱을 관리자 권한으로 실행한 뒤 새로 고침해주세요.'
+  if (snapshot.bootLogStatus === 'access-denied') return '부팅 성능 로그에 접근할 권한이 없습니다. 관리자 권한으로 조회 버튼을 눌러 Windows 권한 요청을 승인해주세요.'
   if (snapshot.bootLogStatus === 'disabled') return '부팅 성능 로그가 꺼져 있습니다. 이벤트 뷰어의 Diagnostics-Performance > Operational 로그를 켜고 Windows를 다시 시작해주세요.'
   if (snapshot.bootLogStatus === 'error') return `부팅 성능 로그 조회에 실패했습니다. ${snapshot.bootLogError ?? '새로 고침 후 다시 시도해주세요.'}`
   if (!snapshot.latestBoot) return 'Windows 부팅 성능 기록이 없습니다. Windows를 다시 시작한 뒤 새로 고침해주세요.'
@@ -57,11 +57,11 @@ export default function BootOptimizationCard() {
     return () => { active = false; unsubscribe() }
   }, [])
 
-  const refresh = async () => {
+  const refresh = async (elevated = false) => {
     setLoading(true)
     setError('')
     try {
-      const result = await window.api.diagnostics.refreshBootOptimization()
+      const result = await window.api.diagnostics.refreshBootOptimization(elevated)
       if (result.success && result.data) setSnapshot(result.data)
       else setError(result.error ?? '부팅 정보를 불러오지 못했습니다.')
     } catch (reason) {
@@ -96,6 +96,7 @@ export default function BootOptimizationCard() {
         {(loading || error || snapshot?.collectionError || snapshot?.bootLogStatus !== 'ready' || top.length === 0) && (
           <p className="diag-help" role="status">{loading ? 'Windows 부팅 실측 기록을 분석하고 있습니다.' : error || measurementMessage(snapshot)}</p>
         )}
+        {snapshot?.bootLogStatus === 'access-denied' && <button className="diag-outline-button" disabled={loading} onClick={() => refresh(true)}>관리자 권한으로 조회</button>}
         <div className="boot-top-items">
           {top.map((item) => (
             <div key={item.id}>
@@ -105,7 +106,7 @@ export default function BootOptimizationCard() {
             </div>
           ))}
         </div>
-        <div className="diag-card-footer"><span>실측 항목 {measured.length}개 · 전체 {snapshot?.startupItems.length ?? 0}개</span><button className="text-button" disabled={loading} onClick={refresh}>{loading ? '조회 중…' : '새로 고침'}</button></div>
+        <div className="diag-card-footer"><span>실측 항목 {measured.length}개 · 전체 {snapshot?.startupItems.length ?? 0}개</span><button className="text-button" disabled={loading} onClick={() => refresh()}>{loading ? '조회 중…' : '새로 고침'}</button></div>
       </section>
 
       {showDetail && <BootDetailModal snapshot={snapshot} onUpdate={setSnapshot} onClose={() => setShowDetail(false)} />}

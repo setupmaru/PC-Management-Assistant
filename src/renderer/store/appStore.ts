@@ -5,6 +5,11 @@ import {
   createInitialEventAutoRepairState,
   EventAutoRepairState,
 } from '../../shared/event-repair'
+import {
+  AudioGuardAlertPayload,
+  BroadcastGuardState,
+  createInitialBroadcastGuardState,
+} from '../../shared/broadcast-guard'
 
 export interface MetricsState {
   cpu: {
@@ -123,6 +128,14 @@ interface AppState {
   setShowPricingModal: (v: boolean) => void
   showRegister: boolean
   setShowRegister: (v: boolean) => void
+  showBroadcastModal: boolean
+  setShowBroadcastModal: (v: boolean) => void
+  pendingChatPrompt: string | null
+  setPendingChatPrompt: (prompt: string | null) => void
+  broadcastGuard: BroadcastGuardState
+  setBroadcastGuard: (state: BroadcastGuardState) => void
+  audioGuardAlert: AudioGuardAlertPayload | null
+  setAudioGuardAlert: (alert: AudioGuardAlertPayload | null) => void
   appUpdate: AppUpdateState
   setAppUpdate: (update: AppUpdateState) => void
 }
@@ -228,6 +241,14 @@ export const useAppStore = create<AppState>((set) => ({
   setShowPricingModal: (v) => set({ showPricingModal: v }),
   showRegister: false,
   setShowRegister: (v) => set({ showRegister: v }),
+  showBroadcastModal: false,
+  setShowBroadcastModal: (v) => set({ showBroadcastModal: v }),
+  pendingChatPrompt: null,
+  setPendingChatPrompt: (pendingChatPrompt) => set({ pendingChatPrompt }),
+  broadcastGuard: createInitialBroadcastGuardState(true),
+  setBroadcastGuard: (broadcastGuard) => set({ broadcastGuard }),
+  audioGuardAlert: null,
+  setAudioGuardAlert: (audioGuardAlert) => set({ audioGuardAlert }),
   appUpdate: {
     enabled: false,
     status: 'disabled',

@@ -9,6 +9,7 @@ import WindowsUpdateCard from './WindowsUpdateCard'
 import SystemMaintenanceCard from './SystemMaintenanceCard'
 import NetworkHealthCard from './NetworkHealthCard'
 import BootOptimizationCard from './BootOptimizationCard'
+import BroadcastGuardCard from '../Broadcast/BroadcastGuardCard'
 import { useAppStore } from '../../store/appStore'
 
 export default function DashboardPanel() {
@@ -45,6 +46,8 @@ export default function DashboardPanel() {
       </div>
 
       <div style={styles.content}>
+        <BroadcastGuardCard />
+
         <div style={styles.cardGrid}>
           <CpuCard />
           <GpuCard />

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import net from 'node:net'
+import type { Pool, PoolClient } from 'pg'
 import type { Subscription } from '@polar-sh/sdk/models/components/subscription'
 import pool from '../config/db'
 import { makeApiUrl } from '../config/app'
@@ -19,6 +20,8 @@ const ENTITLED_STATUSES = new Set(['active', 'trialing', 'past_due'])
 
 interface SubscriptionStatusRow {
   plan: 'free' | PaidPlan
+  plan_override: 'free' | PaidPlan | null
+  plan_override_expires_at: Date | null
   status: string | null
   current_period_end: Date | null
   cancel_at_period_end: boolean | null
@@ -77,9 +80,9 @@ function subscriptionIsEntitled(status: string, periodEnd: Date, cancelAtPeriodE
   return status === 'canceled' && cancelAtPeriodEnd && periodEnd.getTime() > Date.now()
 }
 
-export async function getSubscriptionStatus(userId: string) {
-  const result = await pool.query<SubscriptionStatusRow>(
-    `SELECT u.plan, s.status, s.current_period_end, s.cancel_at_period_end,
+export async function getSubscriptionStatus(userId: string, database: Pool | PoolClient = pool) {
+  const result = await database.query<SubscriptionStatusRow>(
+    `SELECT u.plan, u.plan_override, u.plan_override_expires_at, s.status, s.current_period_end, s.cancel_at_period_end,
             s.provider_subscription_id
        FROM users u
        LEFT JOIN LATERAL (
@@ -109,12 +112,15 @@ export async function getSubscriptionStatus(userId: string) {
     && row.current_period_end
     && row.current_period_end.getTime() <= Date.now()
   ) {
-    await pool.query(`UPDATE users SET plan = 'free', updated_at = NOW() WHERE id = $1`, [userId])
+    await database.query(`UPDATE users SET plan = 'free', updated_at = NOW() WHERE id = $1`, [userId])
     row.plan = 'free'
   }
 
   return {
-    plan: row.plan,
+    plan: row.plan_override !== null
+      && (row.plan_override_expires_at === null || row.plan_override_expires_at.getTime() > Date.now())
+      ? row.plan_override : row.plan,
+    basePlan: row.plan,
     status: row.status,
     periodEnd: row.current_period_end?.toISOString() ?? null,
     cancelAtPeriodEnd: row.cancel_at_period_end ?? false,

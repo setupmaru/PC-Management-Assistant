@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const path = require('node:path')
-test('additive model migration is repeatable, preserves users, defaults balanced and checks exact IDs', () => {
+test('additive migrations are repeatable, preserve users and constrain model and plan overrides', () => {
   const bin = process.env.PG_TEST_BINDIR
   assert.ok(bin, 'Set PG_TEST_BINDIR to local PostgreSQL binaries; never use a production database')
   const dir = mkdtempSync(path.join(tmpdir(), 'pma-schema-'))
@@ -20,6 +20,12 @@ test('additive model migration is repeatable, preserves users, defaults balanced
     for (const model of ['gpt-4o-mini', 'gpt-5.4-mini', 'gpt-5.5', 'gpt-6-astra']) sql(`UPDATE users SET chat_model='${model}'`)
     assert.throws(() => sql("UPDATE users SET chat_model='gpt-5.5 '"))
     assert.throws(() => sql('UPDATE users SET chat_model=NULL'))
+    for (const plan of ['free', 'plus', 'pro']) sql(`UPDATE users SET plan_override='${plan}'`)
+    sql("UPDATE users SET plan_override_expires_at=NOW()+INTERVAL '30 days'")
+    assert.throws(() => sql('UPDATE users SET plan_override=NULL'))
+    assert.throws(() => sql("UPDATE users SET plan_override_expires_at='infinity'"))
+    sql('UPDATE users SET plan_override=NULL, plan_override_expires_at=NULL')
+    assert.throws(() => sql("UPDATE users SET plan_override='enterprise'"))
     assert.equal(sql('SELECT count(*) FROM users'), '1')
   } finally {
     if (started) run('pg_ctl', ['-D', dir + '/data', '-m', 'fast', '-w', 'stop'])

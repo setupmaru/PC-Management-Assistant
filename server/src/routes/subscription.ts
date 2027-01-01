@@ -32,7 +32,7 @@ router.post('/checkout', requireAuth, async (req: Request, res: Response) => {
 
   try {
     const status = await getSubscriptionStatus(req.user!.id)
-    if (status.plan !== 'free' && status.status) {
+    if (status.basePlan !== 'free' && status.status) {
       const url = await createCustomerPortalUrl(req.user!.id)
       res.json({ url, portal: true })
       return

@@ -2,7 +2,14 @@ import { useEffect } from 'react'
 import { useAppStore } from '../store/appStore'
 
 export function useSystemMetrics() {
-  const { setMetrics, setProcesses, setEventLog, setWindowsUpdate } = useAppStore()
+  const {
+    setMetrics,
+    setProcesses,
+    setEventLog,
+    setWindowsUpdate,
+    setBroadcastGuard,
+    setAudioGuardAlert,
+  } = useAppStore()
 
   useEffect(() => {
     // 초기 스냅샷 로드
@@ -14,6 +21,12 @@ export function useSystemMetrics() {
         if (res.data.windowsUpdate) setWindowsUpdate(res.data.windowsUpdate)
       }
     })
+
+    window.api.broadcastGuard?.getState().then((res) => {
+      if (res.success && res.data) {
+        setBroadcastGuard(res.data)
+      }
+    }).catch(() => {})
 
     // 실시간 업데이트 구독
     const unsubMetrics = window.api.onMetricsUpdate((data) => {
@@ -32,11 +45,32 @@ export function useSystemMetrics() {
       setWindowsUpdate(data)
     })
 
+    const unsubBroadcastState = window.api.broadcastGuard?.onStateUpdate((state) => {
+      setBroadcastGuard(state)
+      const hasCriticalDrift = state.drifts.some((drift) => drift.kind !== 'sample_rate_mismatch')
+      if (!hasCriticalDrift) {
+        setAudioGuardAlert(null)
+      }
+    })
+
+    const unsubAudioAlert = window.api.broadcastGuard?.onAudioAlert((alert) => {
+      setAudioGuardAlert(alert)
+    })
+
     return () => {
       unsubMetrics()
       unsubProcesses()
       unsubEvents()
       unsubWindowsUpdate()
+      unsubBroadcastState?.()
+      unsubAudioAlert?.()
     }
-  }, [setMetrics, setProcesses, setEventLog, setWindowsUpdate])
+  }, [
+    setMetrics,
+    setProcesses,
+    setEventLog,
+    setWindowsUpdate,
+    setBroadcastGuard,
+    setAudioGuardAlert,
+  ])
 }

@@ -6,24 +6,27 @@ interface Props {
 }
 
 const FREE_FEATURES = [
-  { text: '기본 시스템 모니터링', ok: true },
-  { text: '프로세스/이벤트 로그', ok: true },
-  { text: '채팅 (AI 어시스턴트)', ok: false },
+  { text: '기본 시스템 모니터링 · 프로세스/로그', ok: true },
+  { text: '방송 전 원클릭 헬스체크 · 오디오 스냅샷 복구', ok: true },
+  { text: '오디오 가드 상시 감시 · OBS 자동 점검', ok: false },
+  { text: 'AI PC·방송 진단 채팅', ok: false },
   { text: '우선 응답', ok: false },
 ]
 
 const PLUS_FEATURES = [
-  { text: '기본 시스템 모니터링', ok: true },
-  { text: '프로세스/이벤트 로그', ok: true },
-  { text: '채팅 5회/일', ok: true },
+  { text: '기본 시스템 모니터링 · 프로세스/로그', ok: true },
+  { text: '방송 전 원클릭 헬스체크 · 오디오 스냅샷 복구', ok: true },
+  { text: '오디오 가드 상시 감시 · OBS 자동 점검', ok: true },
+  { text: 'AI PC·방송 진단 채팅 5회/일', ok: true },
   { text: '우선 응답', ok: false },
 ]
 
 const PRO_FEATURES = [
-  { text: '기본 시스템 모니터링', ok: true },
-  { text: '프로세스/이벤트 로그', ok: true },
-  { text: '무제한 채팅', ok: true },
-  { text: '우선 응답', ok: true },
+  { text: '기본 시스템 모니터링 · 프로세스/로그', ok: true },
+  { text: '방송 전 원클릭 헬스체크 · 오디오 스냅샷 복구', ok: true },
+  { text: '오디오 가드 상시 감시 · OBS 자동 점검', ok: true },
+  { text: '무제한 AI PC·방송 진단 채팅', ok: true },
+  { text: '우선 응답 · 주간 네트워크 리포트', ok: true },
 ]
 
 export default function PricingModal({ onClose }: Props) {

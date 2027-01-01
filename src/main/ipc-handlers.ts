@@ -1,6 +1,7 @@
 ﻿import { ipcMain, BrowserWindow, app, dialog } from 'electron'
 import fs from 'fs'
 import { registerAccountSettingsIpc } from './account-settings-ipc'
+import { registerBroadcastGuardIpc } from './broadcast/broadcast-ipc'
 import { net } from 'electron'
 import os from 'os'
 import path from 'path'
@@ -577,6 +578,9 @@ export function registerIpcHandlers(
   claude: ClaudeService,
 ): void {
   registerAccountSettingsIpc(ipcMain, authenticatedFetch)
+  const broadcastGuard = typeof registerBroadcastGuardIpc === 'function'
+    ? registerBroadcastGuardIpc(ipcMain, win, collector, authenticatedFetch)
+    : null
   const conflictSessions = new Map<string, ConflictSession>()
 
   preflightApiHealthCheck().catch(() => {})
@@ -790,6 +794,7 @@ export function registerIpcHandlers(
     const refreshToken = loadRefreshToken()
     // Invalidate before awaiting the server; a late logout must not clear a new login.
     invalidateSession()
+    broadcastGuard?.enforceSubscriptionState(false)
     if (accessToken && refreshToken) {
       await apiFetch('/auth/logout', {
         method: 'POST',
@@ -808,6 +813,7 @@ export function registerIpcHandlers(
       const res = await authenticatedFetch('/subscription/status')
       const data = await res.json()
       if (!res.ok) return { success: false, error: data.error }
+      broadcastGuard?.enforceSubscriptionState(data?.plan === 'plus' || data?.plan === 'pro')
       return { success: true, data }
     } catch (err) {
       return { success: false, error: String(err) }
@@ -913,7 +919,7 @@ export function registerIpcHandlers(
       }
 
       const snapshot = await collector.getFreshSnapshot()
-      const systemPrompt = buildSystemPrompt(snapshot)
+      const systemPrompt = buildSystemPrompt(snapshot, broadcastGuard?.getPromptSummary() ?? null)
       await claude.streamMessage(payload, systemPrompt, async (request) => {
         const response = await authenticatedFetch('/chat/completions', {
           method: 'POST',
@@ -1065,9 +1071,9 @@ export function registerIpcHandlers(
     return { success: true, data: collector.getBootOptimization() }
   })
 
-  ipcMain.handle('diagnostics:refreshBootOptimization', async () => {
+  ipcMain.handle('diagnostics:refreshBootOptimization', async (_event, elevated?: boolean) => {
     try {
-      return { success: true, data: await collector.refreshBootOptimization() }
+      return { success: true, data: await collector.refreshBootOptimization(elevated === true) }
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) }
     }

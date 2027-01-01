@@ -10,6 +10,8 @@ import LoginScreen from './components/Auth/LoginScreen'
 import RegisterScreen from './components/Auth/RegisterScreen'
 import ForgotPasswordScreen from './components/Auth/ForgotPasswordScreen'
 import UpdateBanner from './components/Update/UpdateBanner'
+import AudioGuardAlertBanner from './components/Broadcast/AudioGuardAlertBanner'
+import BroadcastGuardModal from './components/Broadcast/BroadcastGuardModal'
 
 export default function App() {
   const isMac = window.api.platform === 'darwin'
@@ -22,8 +24,24 @@ export default function App() {
     currentUser,
     showPricingModal, setShowPricingModal,
     showRegister, setShowRegister,
+    showBroadcastModal, setShowBroadcastModal,
+    broadcastGuard, setBroadcastGuard,
     setAppUpdate,
   } = useAppStore()
+
+  const broadcastDriftCount = broadcastGuard.drifts.filter((d) => d.kind !== 'sample_rate_mismatch').length
+
+  const handleToggleBroadcastMode = async () => {
+    const nextEnabled = !broadcastGuard.settings.enabled
+    try {
+      const res = await window.api.broadcastGuard?.updateSettings({ enabled: nextEnabled })
+      if (res?.success && res.data) {
+        setBroadcastGuard(res.data)
+      }
+    } catch {
+      // ignore toggle failure
+    }
+  }
 
   // 시스템 메트릭 주기적 업데이트
   useSystemMetrics()
@@ -41,19 +59,40 @@ export default function App() {
   }, [setAuthStatus, setCurrentUser])
 
 
-  // 인증 후 구독 상태 로드
+  // 인증 후 구독 상태를 주기적으로 갱신해 관리자 플랜 변경을 실행 중인 앱에도 반영한다.
   useEffect(() => {
-    if (authStatus !== 'authenticated') return
+    if (authStatus !== 'authenticated' || !currentUser) return
+    const userId = currentUser.id
+    let active = true
+    let inFlight = false
 
-    window.api.subscription.getStatus().then((res) => {
-      if (res.success && res.data) {
-        setSubscriptionStatus(res.data)
-        if (currentUser) {
-          setCurrentUser({ ...currentUser, plan: res.data.plan })
+    const refreshSubscription = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const res = await window.api.subscription.getStatus()
+        const latestUser = useAppStore.getState().currentUser
+        if (active && latestUser?.id === userId && res.success && res.data) {
+          setSubscriptionStatus(res.data)
+          setCurrentUser({ ...latestUser, plan: res.data.plan })
         }
+      } catch {
+        // 네트워크 오류는 다음 포커스/주기 갱신에서 다시 확인한다.
+      } finally {
+        inFlight = false
       }
-    })
-  }, [authStatus]) // eslint-disable-line react-hooks/exhaustive-deps
+    }
+    const onFocus = () => void refreshSubscription()
+    const timer = window.setInterval(refreshSubscription, 30_000)
+    window.addEventListener('focus', onFocus)
+    void refreshSubscription()
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [authStatus, currentUser?.id, setCurrentUser, setSubscriptionStatus])
 
   useEffect(() => {
     window.api.updater.getState().then((state) => {
@@ -118,6 +157,29 @@ export default function App() {
           </div>
           <div style={styles.titlebarControls} className="titlebar-controls">
             <button
+              style={{
+                ...styles.broadcastToggleBtn,
+                ...(broadcastGuard.settings.enabled ? styles.broadcastToggleBtnActive : {}),
+                ...(broadcastDriftCount > 0 ? styles.broadcastToggleBtnAlert : {}),
+              }}
+              onClick={handleToggleBroadcastMode}
+              title={broadcastGuard.settings.enabled ? '방송인 전용 모드 끄기' : '방송인 전용 모드 켜기'}
+            >
+              <span
+                style={{
+                  ...styles.broadcastDot,
+                  background: broadcastDriftCount > 0
+                    ? '#ef4444'
+                    : broadcastGuard.settings.enabled
+                      ? '#22c55e'
+                      : '#64748b',
+                }}
+              />
+              {broadcastGuard.settings.enabled
+                ? (broadcastDriftCount > 0 ? `방송인 모드 · 경고 ${broadcastDriftCount}` : '방송인 모드 ON')
+                : '방송인 모드'}
+            </button>
+            <button
               style={styles.titlebarBtn}
               onClick={() => setShowSettings(true)}
               title="Settings"
@@ -155,6 +217,9 @@ export default function App() {
       )}
 
       <UpdateBanner />
+
+      {/* 오디오 가드 경고 배너 (방송인 모드 활성 + 오디오 변경 감지 시) */}
+      {authStatus === 'authenticated' && <AudioGuardAlertBanner />}
 
       {/* 구독 배너 (authenticated 전용) */}
       {authStatus === 'authenticated' && <SubscriptionBanner />}
@@ -215,6 +280,11 @@ export default function App() {
             )}
           </div>
         </div>
+      )}
+
+      {/* 방송인 전용 모드 상세 콘솔 모달 */}
+      {authStatus === 'authenticated' && showBroadcastModal && (
+        <BroadcastGuardModal onClose={() => setShowBroadcastModal(false)} />
       )}
 
       {/* 구독 모달 (프라이싱 팝업) */}
@@ -361,6 +431,38 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     height: '100%',
+  },
+  broadcastToggleBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    marginRight: 6,
+    padding: '4px 9px',
+    borderRadius: 5,
+    border: '1px solid #334155',
+    background: 'rgba(30,41,59,0.7)',
+    color: '#94a3b8',
+    fontSize: 10,
+    fontWeight: 700,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    letterSpacing: '0.02em',
+  },
+  broadcastToggleBtnActive: {
+    border: '1px solid rgba(56,189,248,0.45)',
+    background: 'rgba(14,165,233,0.14)',
+    color: '#7dd3fc',
+  },
+  broadcastToggleBtnAlert: {
+    border: '1px solid rgba(239,68,68,0.65)',
+    background: 'rgba(239,68,68,0.18)',
+    color: '#fca5a5',
+  },
+  broadcastDot: {
+    width: 6,
+    height: 6,
+    borderRadius: '50%',
+    flexShrink: 0,
   },
   titlebarBtn: {
     background: 'none',

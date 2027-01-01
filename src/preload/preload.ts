@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AccountSettingsResult, ChatModel } from '../shared/account-settings'
+import type {
+  AudioGuardAlertPayload,
+  BroadcastGuardActionResult,
+  BroadcastGuardSettings,
+  BroadcastGuardState,
+  BroadcastHealthCheckReport,
+  MicLevelMeasurement,
+} from '../shared/broadcast-guard'
 import { ChatSendPayload } from '../shared/chat'
 import { AppUpdateState } from '../shared/updater'
 import { EventAutoRepairState } from '../shared/event-repair'
@@ -264,8 +272,8 @@ const api = {
       ipcRenderer.invoke('diagnostics:saveNetworkReport', days) as Promise<DiagnosticsResult<never>>,
     getBootOptimization: () =>
       ipcRenderer.invoke('diagnostics:getBootOptimization') as Promise<DiagnosticsResult<BootOptimizationSnapshot | null>>,
-    refreshBootOptimization: () =>
-      ipcRenderer.invoke('diagnostics:refreshBootOptimization') as Promise<DiagnosticsResult<BootOptimizationSnapshot>>,
+    refreshBootOptimization: (elevated = false) =>
+      ipcRenderer.invoke('diagnostics:refreshBootOptimization', elevated) as Promise<DiagnosticsResult<BootOptimizationSnapshot>>,
     setRestorePointAutoCreate: (enabled: boolean) =>
       ipcRenderer.invoke('diagnostics:setRestorePointAutoCreate', enabled) as Promise<DiagnosticsResult<BootOptimizationSnapshot | null>>,
     createRestorePoint: () =>
@@ -337,6 +345,33 @@ const api = {
       const handler = (_: Electron.IpcRendererEvent, state: AppUpdateState) => cb(state)
       ipcRenderer.on('app:updateState', handler)
       return () => ipcRenderer.removeListener('app:updateState', handler)
+    },
+  },
+
+  broadcastGuard: {
+    getState: () =>
+      ipcRenderer.invoke('broadcast:getState') as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    updateSettings: (settings: Partial<BroadcastGuardSettings>) =>
+      ipcRenderer.invoke('broadcast:updateSettings', settings) as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    runHealthCheck: (micLevel?: MicLevelMeasurement | null) =>
+      ipcRenderer.invoke('broadcast:runHealthCheck', micLevel ?? null) as Promise<BroadcastGuardActionResult<BroadcastHealthCheckReport>>,
+    refreshAudio: () =>
+      ipcRenderer.invoke('broadcast:refreshAudio') as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    saveBaseline: () =>
+      ipcRenderer.invoke('broadcast:saveBaseline') as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    clearBaseline: () =>
+      ipcRenderer.invoke('broadcast:clearBaseline') as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    restoreBaseline: () =>
+      ipcRenderer.invoke('broadcast:restoreBaseline') as Promise<BroadcastGuardActionResult<BroadcastGuardState>>,
+    onStateUpdate: (cb: (state: BroadcastGuardState) => void) => {
+      const handler = (_: Electron.IpcRendererEvent, state: BroadcastGuardState) => cb(state)
+      ipcRenderer.on('broadcast:stateUpdate', handler)
+      return () => ipcRenderer.removeListener('broadcast:stateUpdate', handler)
+    },
+    onAudioAlert: (cb: (alert: AudioGuardAlertPayload) => void) => {
+      const handler = (_: Electron.IpcRendererEvent, alert: AudioGuardAlertPayload) => cb(alert)
+      ipcRenderer.on('broadcast:audioAlert', handler)
+      return () => ipcRenderer.removeListener('broadcast:audioAlert', handler)
     },
   },
 

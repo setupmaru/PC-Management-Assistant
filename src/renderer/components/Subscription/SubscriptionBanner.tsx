@@ -36,7 +36,7 @@ export default function SubscriptionBanner() {
           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
         </svg>
         <span style={styles.text}>
-          <strong>Free 플랜</strong> 사용 중 — Pro로 업그레이드하면 무제한 채팅 및 상세 이벤트 분석을 이용할 수 있습니다.
+          <strong>Free 플랜</strong> 사용 중 — 방송 오디오 스냅샷 복구는 무료이며, Plus/Pro 업그레이드 시 오디오 가드 상시 감시 및 AI 방송 진단을 이용할 수 있습니다.
         </span>
       </div>
       <div style={styles.right}>
